@@ -42,6 +42,7 @@ use Text::ParseWords;
 use Win32::Process;
 use IPC::Run::Debug qw( :default _debugging_level );
 use IPC::Run::Win32Helper qw( _inherit _dont_inherit );
+use IPC::Run::Win32Overlapped ();
 use Fcntl qw( O_TEXT O_RDONLY );
 
 use base qw( IPC::Run::IO );
@@ -62,6 +63,8 @@ BEGIN {
         'CHILD_HANDLE',              ## The anon pipe handle for the child
 
         'TEMP_FILE_HANDLE',          ## The Win32 filehandle for the temp file
+
+        'OVERLAPPED',                ## IPC::Run::Win32Overlapped pipe, if any
     );
 }
 
@@ -119,8 +122,12 @@ sub _cleanup {
     CloseHandle( $self->{TEMP_FILE_HANDLE} )
       if defined $self->{TEMP_FILE_HANDLE};
 
-    close( $self->{CHILD_HANDLE} )
+    CORE::close( $self->{CHILD_HANDLE} )
       if defined $self->{CHILD_HANDLE};
+
+    ## The kids have been reaped by now, so a last write still in flight
+    ## will complete (or fail) promptly.
+    $self->{OVERLAPPED}->finish if $self->{OVERLAPPED};
 
     $self->{$_} = undef for @cleanup_fields;
 }
@@ -295,6 +302,53 @@ sub poll {
     return $self->SUPER::poll(@_);
 }
 
+sub close {
+    my IPC::Run::Win32IO $self = shift;
+
+    if ( my $pipe = $self->{OVERLAPPED} ) {
+        _debug "closing overlapped pipe $pipe->{NAME}" if _debugging_details;
+        $pipe->close;
+        ## FD is only a placeholder (an fd open on NUL) that gives this pipe
+        ## an identity in IPC::Run's fd-indexed bookkeeping.
+        IPC::Run::_close( $self->{FD} ) if defined $self->{FD};
+        $self->{FD} = undef;
+        return undef;
+    }
+
+    return $self->SUPER::close(@_);
+}
+
+## Connect the child directly to a named pipe whose parent end is opened for
+## overlapped I/O.  See IPC::Run::Win32Overlapped.
+sub _open_overlapped_pipe {
+    my IPC::Run::Win32IO $self = shift;
+
+    my ( $pipe, $child_fd ) = IPC::Run::Win32Overlapped->new_pipe(
+        dir     => $self->dir eq '<' ? 'w' : 'r',
+        ## undef means text mode in some IPC::Run versions; pass a definite value
+        binmode => $self->binmode ? 1 : 0,
+    );
+
+    my $placeholder_fd = POSIX::open('NUL');
+    unless ( defined $placeholder_fd ) {
+        my $err = $!;
+        IPC::Run::_close($child_fd);
+        $pipe->close;
+        croak "$err: opening NUL";
+    }
+
+    ## Neither should reach the child as-is; win32_spawn() dup2()s TFD onto
+    ## the kid's fd 0, 1 or 2, and that copy is inheritable.
+    _dont_inherit( $placeholder_fd, $child_fd );
+
+    $self->{OVERLAPPED} = $pipe;
+    $self->{FD}         = $placeholder_fd;
+    $self->{TFD}        = $child_fd;
+
+    _debug "win32_overlapped_pipe = ( $placeholder_fd, $child_fd ) $pipe->{NAME}"
+      if _debugging_details;
+}
+
 ## When threaded Perls get good enough, we should use threads here.
 ## The problem with threaded perls is that they dup() all sorts of
 ## filehandles and fds and don't allow sufficient control over
@@ -358,9 +412,9 @@ sub _spawn_pumper {
 
     # In case of a sleep right here, need the IPC::Run::_close() treatment.
     IPC::Run::_close fileno($stdin);
-    close $stdin;
+    CORE::close $stdin;
     IPC::Run::_close fileno($stdout);
-    close $stdout;
+    CORE::close $stdout;
 
     # Don't close $debug_fd, we need it, as do other pumpers.
 
@@ -530,6 +584,11 @@ sub _do_open {
     }
     elsif ( $self->{RECV_THROUGH_TEMP_FILE} ) {
         return $self->_init_recv_through_temp_file(@_);
+    }
+    elsif ( !$_[1] && IPC::Run::Win32Overlapped::enabled() ) {
+        ## Only for pipes that IPC::Run pumps itself.  '<pipe' and '>pipe'
+        ## pass a parent handle and must keep returning a select()able socket.
+        return $self->_open_overlapped_pipe(@_);
     }
     else {
         return $self->_open_socket_pipe(@_);

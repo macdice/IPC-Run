@@ -25,7 +25,7 @@ foreach my $MODULE (@MODULES) {
           : plan( skip_all => "$MODULE not available for testing" );
     }
 }
-plan tests => 8;
+plan tests => 9;
 
 #my $private_subs = { private => [qr/foo_fizz/]};
 #pod_coverage_ok('IPC::Run', $private_subs, "Test IPC::Run that all modules are documented.");
@@ -35,6 +35,7 @@ pod_coverage_ok( 'IPC::Run::Debug',        "Test IPC::Run::Debug that all module
 pod_coverage_ok( 'IPC::Run::IO',           "Test IPC::Run::IO that all modules are documented." );
 pod_coverage_ok( 'IPC::Run::Timer',        "Test IPC::Run::Timer that all modules are documented." );
 pod_coverage_ok( 'IPC::Run::Win32Process', "Test IPC::Run::Win32Process that all modules are documented." );
+pod_coverage_ok( 'IPC::Run::Win32Overlapped', "Test IPC::Run::Win32Overlapped that all modules are documented." );
 TODO: {
     local $TODO = "These modules are not fully documented yet.";
     pod_coverage_ok( 'IPC::Run::Win32Helper', "Test IPC::Run::Win32Helper that all modules are documented." );

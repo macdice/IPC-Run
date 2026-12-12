@@ -254,6 +254,13 @@ to be mentioned right up front:
 Win32 support is working but B<EXPERIMENTAL>, but does pass all relevant tests
 on NT 4.0.  See L</Win32 LIMITATIONS>.
 
+By default each pipe that IPC::Run reads or writes on Win32 goes through a
+helper process and a socket, which makes starting a harness slow.  Set the
+environment variable C<IPCRUN_WIN32_OVERLAPPED=1> (and install
+L<Win32::API>) to connect children directly to named pipes that IPC::Run
+services with overlapped I/O instead.  This is experimental and off by
+default; see L<IPC::Run::Win32Overlapped>.
+
 =item pty Support
 
 If you need pty support, IPC::Run should work well enough most of the
@@ -2240,6 +2247,13 @@ sub _open_pipes {
     ## @output_fds_accum accumulates the current set of output fds.
     my @output_fds_accum;
 
+    ## Win32: IPC::Run::IO objects are waited on with select(), which can't
+    ## be combined with overlapped pipes in one wait, so a harness that has
+    ## any uses the pumper processes for all of its pipes.
+    no warnings 'once';
+    local $IPC::Run::Win32Overlapped::ENABLE = 0
+      if Win32_MODE && @{ $self->{IOS} };
+
     for ( sort keys %{ $self->{PTYS} } ) {
         _debug "opening pty '", $_, "'" if _debugging_details;
         my $pty = _pty;
@@ -2560,6 +2574,11 @@ sub _open_pipes {
         push @{ $self->{PIPES} }, $io;
     }
 
+    ## Win32: if any pipe is a native overlapped pipe, _select_loop waits with
+    ## IPC::Run::Win32Overlapped::harness_select() instead of select().
+    $self->{WIN32_OVERLAPPED} = Win32_MODE
+      && grep( $_->{OVERLAPPED}, @{ $self->{PIPES} } ) ? 1 : 0;
+
     ## Put filters on the end of the filter chains to read & write the pipes.
     ## Clear pipe states
     for my $pipe ( @{ $self->{PIPES} } ) {
@@ -2575,7 +2594,13 @@ sub _open_pipes {
                 vec( $self->{ROUT}, $pipe->{FD}, 1 ) = 0;
 
                 _debug_desc_fd( 'reading from', $pipe ) if _debugging_details;
-                my $in = eval { _read( $pipe->{FD} ) };
+                ## An overlapped pipe's read() returns '' at EOF and undef if
+                ## the completed read held no data.
+                my $in = eval {
+                    $pipe->{OVERLAPPED}
+                      ? $pipe->{OVERLAPPED}->read
+                      : _read( $pipe->{FD} );
+                };
                 if ($@) {
                     $in = '';
                     ## IO::Pty throws the Input/output error if the kid dies.
@@ -2586,6 +2611,7 @@ sub _open_pipes {
                       || ( $@ =~ /input or output/ && $^O =~ /aix/ )
                       || ( Win32_MODE && $@ =~ /Bad file descriptor/ );
                 }
+                return 0 unless defined $in;
 
                 unless ( length $in ) {
                     $self->_clobber($pipe);
@@ -2633,8 +2659,25 @@ sub _open_pipes {
                 _debug_desc_fd( 'writing to', $pipe ) if _debugging_details;
 
                 if ( length $$in_ref && $$in_ref ) {
-                    my $c = _write( $pipe->{FD}, $$in_ref );
+                    my $c =
+                      $pipe->{OVERLAPPED}
+                      ? $pipe->{OVERLAPPED}->write($$in_ref)
+                      : _write( $pipe->{FD}, $$in_ref );
+                    unless ( defined $c ) {
+                        ## Overlapped pipes return undef if the child closed
+                        ## stdin before reading all input: treat it like EOF.
+                        _debug_desc_fd( 'broken pipe writing to', $pipe )
+                          if _debugging_details;
+                        $self->_clobber($pipe);
+                        return undef;
+                    }
                     substr( $$in_ref, 0, $c, '' );
+
+                    ## An overlapped pipe takes nothing while its previous
+                    ## write is in flight.  Report no progress, rather than
+                    ## letting callers retry in a busy loop; the select loop
+                    ## wakes up when that write completes.
+                    return 0 if !$c && $pipe->{OVERLAPPED};
                 }
                 else {
                     $self->_clobber($pipe);
@@ -3253,7 +3296,10 @@ sub _select_loop {
           if _debugging_details;
 
         my $nfound;
-        unless (Win32_MODE) {
+        if ( Win32_MODE && $self->{WIN32_OVERLAPPED} ) {
+            $nfound = IPC::Run::Win32Overlapped::harness_select( $self, $timeout );
+        }
+        elsif ( !Win32_MODE ) {
             $nfound = select(
                 $self->{ROUT} = $self->{RIN},
                 $self->{WOUT} = $self->{WIN},
@@ -3387,6 +3433,11 @@ sub _cleanup {
     ## _clobber modifies PIPES
     $self->_clobber( $self->{PIPES}->[0] ) while @{ $self->{PIPES} };
 
+    ## Win32 overlapped pipes: let in-flight writes to kids' stdin finish
+    ## before blocking on the kids, or a kid waiting for EOF never exits.
+    IPC::Run::Win32Overlapped::harness_drain($self)
+      if Win32_MODE && $self->{WIN32_OVERLAPPED};
+
     # reap kids
     for my $kid ( @{ $self->{KIDS} } ) {
         if ( !length $kid->{PID} ) {
@@ -3401,6 +3452,9 @@ sub _cleanup {
             _waitpid( $kid, 0 );
         }
     }
+
+    IPC::Run::Win32Overlapped::harness_cleanup($self)
+      if Win32_MODE && $self->{WIN32_OVERLAPPED};
 
     # OPS cleanup.  Kids may share an OPS object; search for "also to write".
     # Example harness: run(['echo',1], '&', ['echo',2], '>', \$out).  Hence,

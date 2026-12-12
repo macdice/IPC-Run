@@ -11,6 +11,8 @@ else {
     if ( $] >= 5.021006 ) {
         requires 'Win32API::File', '0.1203';
     }
+    # Optional: native overlapped pipes (IPC::Run::Win32Overlapped).
+    recommends 'Win32::API', '0.70';
 }
 on 'test' => sub {
     requires 'Test::More', '0.47';

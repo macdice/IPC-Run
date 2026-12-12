@@ -148,8 +148,10 @@ _debug "Exiting, transferred $total_count chars" if _debugging_details;
 ## as of 5.005 or 5.6 enough (which may be myopic of me).
 ##
 ## 2) figure out if/how to get at WaitForMultipleObjects() with pipe
-## handles.  May be able to take the Win32 handle and pass it to
-## Win32::Event::wait_any, dunno.
+## handles.  Done, as an option: IPC::Run::Win32Overlapped uses named pipes
+## with overlapped I/O and waits with WaitForMultipleObjects().  These
+## pumpers are still used when it is off, for '<pipe' and '>pipe', and in
+## harnesses with IPC::Run::IO objects.
 ##
 ## 3) Use Inline::C or a hand-tooled XS module to do helper threads.
 ## This would be faster than #1, but would require a ppm distro.
