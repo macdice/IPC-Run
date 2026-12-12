@@ -112,6 +112,10 @@ Most common incantations of C<run()> (I<not> C<harness()>, C<start()>,
 or C<finish()>) now use temporary files to redirect input and output
 instead of pumper processes.
 
+When native overlapped pipes are enabled (see L<IPC::Run::Win32Overlapped>),
+there are no pumper processes to avoid, so this optimization is skipped and
+run() uses pipes like everything else.
+
 Temporary files are used when sending to child processes if input is
 taken from a scalar with no filter subroutines.  This is the only time
 we can assume that the parent is not interacting with the child's
@@ -194,6 +198,18 @@ it to "notopt" will highlight those calls that aren't optimized.
 
 sub optimize {
     my ($h) = @_;
+
+    ## Temp files exist to avoid starting a pumper process per pipe.  Native
+    ## overlapped pipes need no pumpers, and unlike temp files they deliver
+    ## output while the child runs, so use them instead.
+    ## (A harness with IPC::Run::IO objects uses pumpers, not overlapped pipes;
+    ## see _open_pipes().  Temp files still avoid those pumpers.)
+    require IPC::Run::Win32Overlapped;
+    if ( IPC::Run::Win32Overlapped::enabled() && !@{ $h->{IOS} || [] } ) {
+        _debug "Win32 optimizer: overlapped pipes enabled, not using temp files"
+          if _debugging_details;
+        return;
+    }
 
     my @kids = @{ $h->{KIDS} };
 

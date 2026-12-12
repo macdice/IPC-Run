@@ -77,9 +77,15 @@ exposure.
 It applies only to pipes that IPC::Run itself reads or writes: input from a
 SCALAR or CODE ref, and output to a SCALAR or CODE ref.  The C<< <pipe >> and
 C<< >pipe >> redirections still return sockets, because their documented
-contract is that the caller can select() on the returned handle.  run()'s
-temporary-file optimization (see L<IPC::Run::Win32Helper>) still takes
-precedence where it applies.
+contract is that the caller can select() on the returned handle.
+
+When this module is enabled, run() also uses these pipes instead of its
+temporary-file optimization (see L<IPC::Run::Win32Helper>), which existed
+only to avoid starting pumper processes.
+
+In text mode (C<binary(0)>) the temporary files turned C<\n> into C<\r\n>
+on the way in and C<\r\n> into C<\n> on the way out; these pipes, like
+the pumpers, remove every C<\r> instead (see L</Text mode>).
 
 =head2 Text mode
 

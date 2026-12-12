@@ -58,6 +58,30 @@ sub native_pipes {
     is( $out, '636166c3a90a', 'UTF-8 input: child got UTF-8 bytes' );
 }
 
+## run() uses native pipes too, instead of its temp-file optimization
+{
+    my $h = IPC::Run::harness [ @perl, '-e', 'print 1' ], '<', \'x', '>', \my $o;
+    IPC::Run::Win32Helper::optimize($h);
+    ok(
+        !grep( { $_->{SEND_THROUGH_TEMP_FILE} || $_->{RECV_THROUGH_TEMP_FILE} }
+            map { @{ $_->{OPS} } } @{ $h->{KIDS} } ),
+        'run(): no temp files when overlapped pipes are enabled'
+    );
+
+    my $in  = join '', map "$_\n", 1 .. 50_000;
+    my $out = '';
+    my $err = '';
+    ok(
+        run(
+            [ @perl, '-e', 'binmode STDIN; binmode STDOUT; print while <STDIN>; print STDERR "e"' ],
+            '<', binary, \$in, '>', binary, \$out, '2>', \$err
+        ),
+        'run()'
+    );
+    is( length $out, length( join '', map "$_\n", 1 .. 50_000 ), 'run(): stdout' );
+    is( $err,        'e',                                        'run(): stderr' );
+}
+
 ## Output to a SCALAR
 {
     my $out = '';
