@@ -85,7 +85,6 @@ use Win32API::File qw(
 
   FILE_ATTRIBUTE_TEMPORARY
   FILE_FLAG_DELETE_ON_CLOSE
-  FILE_FLAG_WRITE_THROUGH
 
   FILE_BEGIN
 );
@@ -105,7 +104,11 @@ BEGIN {
     );
 }
 
-use constant temp_file_flags => ( FILE_ATTRIBUTE_TEMPORARY() | FILE_FLAG_DELETE_ON_CLOSE() | FILE_FLAG_WRITE_THROUGH() );
+## No FILE_FLAG_WRITE_THROUGH: the parent and the child share one file
+## object, so the cache keeps them coherent, and with FILE_ATTRIBUTE_TEMPORARY
+## and FILE_FLAG_DELETE_ON_CLOSE the data usually never needs to reach the
+## disk at all.  Forcing every write through to the disk only made run() slow.
+use constant temp_file_flags => ( FILE_ATTRIBUTE_TEMPORARY() | FILE_FLAG_DELETE_ON_CLOSE() );
 
 #   FILE_ATTRIBUTE_HIDDEN()    |
 #   FILE_ATTRIBUTE_SYSTEM()    |
