@@ -189,11 +189,21 @@ jobs:
     needs: [ubuntu, linux]
     runs-on: windows-latest
 
+    strategy:
+      fail-fast: false
+      matrix:
+        # '' = pumper processes and sockets (the default); '1' = run the
+        # whole suite with native overlapped pipes (IPC::Run::Win32Overlapped).
+        overlapped: ['', '1']
+
+    name: windows${{ matrix.overlapped && ' (overlapped pipes)' || '' }}
+
     env:
       PERL_USE_UNSAFE_INC: 0
       AUTHOR_TESTING: 0
       AUTOMATED_TESTING: 1
       RELEASE_TESTING: 0
+      IPCRUN_WIN32_OVERLAPPED: ${{ matrix.overlapped }}
 
     steps:
       - uses: actions/checkout@v4

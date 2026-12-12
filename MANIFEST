@@ -17,6 +17,7 @@ lib/IPC/Run/IO.pm
 lib/IPC/Run/Timer.pm
 lib/IPC/Run/Win32Helper.pm
 lib/IPC/Run/Win32IO.pm
+lib/IPC/Run/Win32Overlapped.pm
 lib/IPC/Run/Win32Process.pm
 lib/IPC/Run/Win32Pump.pm
 LICENSE
@@ -69,6 +70,7 @@ t/undef_params.t
 t/utf8.t
 t/win32_compile.t
 t/win32_newlines.t
+t/win32_overlapped.t
 t/win32_no_tempdir_handle_inheritance.t
 t/win32_parse.t
 t/windows_search_path.t
