@@ -186,7 +186,7 @@ jobs:
         timeout-minutes: 5
 
   windows:
-    needs: [ubuntu, linux]
+    needs: [ubuntu]    # TEMP: old-Perl jobs fail upstream too (cf. upstream PR #320)
     runs-on: windows-latest
 
     strategy:
