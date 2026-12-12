@@ -51,6 +51,7 @@ t/utf8.t
 t/win32_compile.t
 t/win32_newlines.t
 t/win32_overlapped.t
+t/win32_overlapped_logic.t
 t/windows_search_path.t
 xt/98_pod.t
 xt/98_pod_coverage.t
